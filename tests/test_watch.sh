@@ -1264,6 +1264,24 @@ assert_cmd "HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROO
 HERDR_PLUGIN_CONFIG_DIR="$warm_toggle_config" HERDR_PLUGIN_STATE_DIR="$warm_toggle_state" bash "$ROOT/bin/herdr-cache-warm" global-toggle >/dev/null
 assert_cmd "jq -e '.cache_warmer_global_enabled == false and .agy.cache_warmer_sessions == [] and .codex.cache_warmer_sessions == [\"toggle-session\"]' '$warm_toggle_config/config.json' >/dev/null" 'global warmer toggle returns to saved per-session settings'
 
+# Per-agent cache_warmer_enabled overrides root cache_warmer_global_enabled.
+printf '{"cache_warmer_global_enabled":false,"agy":{"cache_warmer_enabled":true}}\n' >"$warm_toggle_config/config.json"
+assert_cmd "HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session agy future-session'" 'per-agent cache_warmer_enabled enables AGY sessions without global mode'
+assert_cmd "! HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session codex future-session'" 'per-agent cache_warmer_enabled for AGY leaves Codex disabled'
+assert_cmd "! HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session claude future-session'" 'per-agent cache_warmer_enabled for AGY leaves Claude disabled'
+FAKE_TOGGLE_AGENT=agy HERDR_ACTIVE_PANE_ID=pToggle HERDR_PLUGIN_CONFIG_DIR="$warm_toggle_config" HERDR_PLUGIN_STATE_DIR="$warm_toggle_state" HERDR_BIN_PATH="$warm_toggle_fake" bash "$ROOT/bin/herdr-cache-warm" toggle >/dev/null
+assert_cmd "jq -e '.cache_warmer_global_excluded_sessions.agy == [\"toggle-session\"]' '$warm_toggle_config/config.json' >/dev/null" 'per-session toggle excludes an AGY session when agy.cache_warmer_enabled is true'
+assert_cmd "! HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session agy toggle-session'" 'excluded AGY session stays disabled while agy.cache_warmer_enabled is true'
+FAKE_TOGGLE_AGENT=agy HERDR_ACTIVE_PANE_ID=pToggle HERDR_PLUGIN_CONFIG_DIR="$warm_toggle_config" HERDR_PLUGIN_STATE_DIR="$warm_toggle_state" HERDR_BIN_PATH="$warm_toggle_fake" bash "$ROOT/bin/herdr-cache-warm" toggle >/dev/null
+assert_cmd "HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session agy toggle-session'" 'per-session toggle restores an AGY session when agy.cache_warmer_enabled is true'
+FAKE_TOGGLE_AGENT=codex HERDR_ACTIVE_PANE_ID=pToggle HERDR_PLUGIN_CONFIG_DIR="$warm_toggle_config" HERDR_PLUGIN_STATE_DIR="$warm_toggle_state" HERDR_BIN_PATH="$warm_toggle_fake" bash "$ROOT/bin/herdr-cache-warm" toggle >/dev/null
+assert_cmd "jq -e '.codex.cache_warmer_sessions == [\"toggle-session\"]' '$warm_toggle_config/config.json' >/dev/null" 'per-session toggle for Codex still uses cache_warmer_sessions when only AGY auto-warms'
+printf '{"cache_warmer_global_enabled":true,"claude":{"cache_warmer_enabled":false}}\n' >"$warm_toggle_config/config.json"
+assert_cmd "! HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session claude future-session'" 'per-agent cache_warmer_enabled=false excludes Claude from root global warming'
+assert_cmd "HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session agy future-session'" 'other agents still follow root global warming when only Claude disables it'
+printf '{"cache_warmer_global_enabled":true,"agy":{"cache_warmer_enabled":"yes"}}\n' >"$warm_toggle_config/config.json"
+assert_cmd "HERDR_PLUGIN_CONFIG_DIR='$warm_toggle_config' bash -c 'source \"$ROOT/lib/core.sh\"; warmer_enabled_for_session agy future-session'" 'malformed non-boolean per-agent cache_warmer_enabled falls back to root setting'
+
 # A command-palette invocation focuses its own overlay. Resolve a unique agent
 # session from the overlay's workspace context, and refuse ambiguous workspaces.
 warm_context_fake="$TMP/fake-herdr-warm-context"
@@ -1351,6 +1369,23 @@ else
   ok 'watcher reports a failed Herdr App listing'
 fi
 assert_eq "$(jq -r '.tokens.cache' "$app_state/app-metadata/t9.json")" kept 'watcher keeps pane records when the Herdr App listing fails'
+
+# Herdr App mod installer migrates legacy cache-hit-app config into herdr-app/cache-hit.
+install_home="$TMP/install-home"
+install_xdg="$install_home/.config"
+install_bin="$TMP/install-bin"
+mkdir -p "$install_xdg/herdr/plugins/config/cache-hit-app" "$install_bin"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$install_bin/herdr-app"
+chmod +x "$install_bin/herdr-app"
+printf '{"agy":{"cache_warmer_enabled":true}}\n' >"$install_xdg/herdr/plugins/config/cache-hit-app/config.json"
+env -u HERDR_APP_HOME HOME="$install_home" XDG_CONFIG_HOME="$install_xdg" PATH="$install_bin:$PATH" bash "$ROOT/scripts/install-herdr-app-mod.sh" >/dev/null
+assert_eq "$(jq -r '.agy.cache_warmer_enabled' "$install_xdg/herdr-app/cache-hit/config.json")" true 'installer copies legacy cache-hit-app config into herdr-app/cache-hit'
+printf '{"agy":{"cache_warmer_enabled":false}}\n' >"$install_xdg/herdr-app/cache-hit/config.json"
+env -u HERDR_APP_HOME HOME="$install_home" XDG_CONFIG_HOME="$install_xdg" PATH="$install_bin:$PATH" bash "$ROOT/scripts/install-herdr-app-mod.sh" >/dev/null
+assert_eq "$(jq -r '.agy.cache_warmer_enabled' "$install_xdg/herdr-app/cache-hit/config.json")" false 'installer preserves existing herdr-app/cache-hit config'
+custom_app_home="$TMP/custom-herdr-app"
+HERDR_APP_HOME="$custom_app_home" HOME="$install_home" XDG_CONFIG_HOME="$install_xdg" PATH="$install_bin:$PATH" bash "$ROOT/scripts/install-herdr-app-mod.sh" >/dev/null
+assert_cmd "[[ ! -e '$custom_app_home/cache-hit/config.json' ]]" 'installer skips legacy config migration when HERDR_APP_HOME is set'
 
 if bash "$ROOT/tests/test_timer.sh"; then :; else not_ok 'background timer lifecycle'; fi
 

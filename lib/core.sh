@@ -41,13 +41,29 @@ warm_started_path() {
   printf '%s/%s-warm-started-%s\n' "$STATE_DIR" "$agent" "${session_id//[^A-Za-z0-9_.-]/_}"
 }
 state_path() { printf '%s/state-%s.json\n' "$STATE_DIR" "${1//[^A-Za-z0-9_.-]/_}"; }
+warmer_auto_enabled_for_agent() {
+  local agent=$1
+  [[ -s "$CONFIG_FILE" ]] || return 1
+  jq -e --arg agent "$agent" '
+    if (.[$agent] | type) == "object" and (.[$agent].cache_warmer_enabled | type) == "boolean" then
+      .[$agent].cache_warmer_enabled
+    else
+      .cache_warmer_global_enabled == true
+    end
+  ' "$CONFIG_FILE" >/dev/null 2>&1
+}
 warmer_enabled_for_session() {
   local agent=$1 session_id=$2
   # Herdr App's shim cannot type into terminals: no marker and no warm checks.
   [[ -z "${HERDR_CACHE_DISPLAY_ONLY:-}" ]] || return 1
   [[ -s "$CONFIG_FILE" ]] || return 1
   jq -e --arg agent "$agent" --arg sid "$session_id" '
-    if .cache_warmer_global_enabled == true then
+    (if (.[$agent] | type) == "object" and (.[$agent].cache_warmer_enabled | type) == "boolean" then
+      .[$agent].cache_warmer_enabled
+    else
+      .cache_warmer_global_enabled == true
+    end) as $auto |
+    if $auto then
       ((.cache_warmer_global_excluded_sessions[$agent] // []) | index($sid)) == null
     else
       ((.[$agent].cache_warmer_sessions // []) | index($sid)) != null

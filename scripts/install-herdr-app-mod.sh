@@ -5,10 +5,18 @@
 set -eu
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 # Herdr App's own lookup order for its configuration folder.
-DEST="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}/mods/cache-hit"
+APP_HOME="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"
+DEST="$APP_HOME/mods/cache-hit"
 [[ -L "$DEST" ]] && rm -f "$DEST"
 mkdir -p "$DEST"
 cp "$ROOT"/herdr-app/mods/cache-hit/{main.js,mod.json} "$DEST/"
+NEW_CONFIG="$APP_HOME/cache-hit/config.json"
+LEGACY_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/plugins/config/cache-hit-app/config.json"
+if [[ -z "${HERDR_APP_HOME:-}" && ! -e "$NEW_CONFIG" && -f "$LEGACY_CONFIG" ]]; then
+  mkdir -p "$(dirname -- "$NEW_CONFIG")"
+  cp -p "$LEGACY_CONFIG" "$NEW_CONFIG"
+  echo "install-herdr-app-mod: copied legacy config to $NEW_CONFIG"
+fi
 printf '%s\n' "$ROOT" >"$DEST/plugin-root"
 # Herdr App on Windows starts without Git Bash or jq on PATH, and its `bash`
 # may be WSL's. Record this Git Bash and the folders of the tools it needs.

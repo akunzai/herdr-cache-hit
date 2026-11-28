@@ -21,8 +21,8 @@ toggle() {
   ') || identity=""
   IFS=$'\t' read -r agent session_id <<<"$identity"
   [[ -n "${session_id:-}" ]] || { echo 'Focused pane is not an identified Codex, AGY, or Claude session' >&2; exit 1; }
-  local global_enabled
-  global_enabled=$(jq -r '.cache_warmer_global_enabled == true' "$CONFIG_FILE" 2>/dev/null || echo false)
+  local global_enabled=false
+  if warmer_auto_enabled_for_agent "$agent"; then global_enabled=true; fi
   if warmer_enabled_for_session "$agent" "$session_id"; then enabled=false; else enabled=true; fi
   tmp="$CONFIG_FILE.tmp.$$"
   if [[ -s "$CONFIG_FILE" ]]; then

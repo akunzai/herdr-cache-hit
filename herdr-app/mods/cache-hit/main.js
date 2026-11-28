@@ -11,14 +11,15 @@ import { agents, appHome, exec, focused, home, nextCommand, notify, readTextFile
 const SCAN_MS = 15000;
 // Separate from a Herdr TUI install of the plugin: pane ids, locks and timers differ.
 const STATE_DIR = ".local/state/herdr/plugins/cache-hit-app";
-// Its own config too, so warming is off until enabled here, whatever a
-// Herdr TUI install has configured.
-const CONFIG_DIR = ".config/herdr/plugins/config/cache-hit-app";
+// Its own config under Herdr App's home, falling back to the legacy path if unmigrated.
+const LEGACY_CONFIG_DIR = ".config/herdr/plugins/config/cache-hit-app";
 
 export default class CacheHit extends View {
   init(_props, cx) {
     this.meta = {};
     this.error = null;
+    const appConfigDir = `${appHome()}/cache-hit`;
+    this.configDir = appConfigDir;
     cx.spawn(async (cx) => {
       // The installer records where the plugin checkout lives.
       const dir = `${appHome()}/mods/cache-hit`;
@@ -26,6 +27,10 @@ export default class CacheHit extends View {
       // Windows: the Git Bash and tool folders the installer found.
       this.bash = (await readTextFile(`${dir}/bash-path`))?.trim() || null;
       this.path = (await readTextFile(`${dir}/runtime-path`))?.trim() || "";
+      const legacyConfigDir = `${home()}/${LEGACY_CONFIG_DIR}`;
+      if (!(await readTextFile(`${appConfigDir}/config.json`)) && (await readTextFile(`${legacyConfigDir}/config.json`))) {
+        this.configDir = legacyConfigDir;
+      }
       if (!this.root) this.error = "plugin-root missing: run scripts/install-herdr-app-mod.sh";
       this.scan(cx);
     });
@@ -48,7 +53,7 @@ export default class CacheHit extends View {
       `HERDR_APP_FOCUSED=${focused()?.terminal ?? ""}`,
       "HERDR_APP_WARMER=1",
       `HERDR_PLUGIN_STATE_DIR=${home()}/${STATE_DIR}`,
-      `HERDR_PLUGIN_CONFIG_DIR=${home()}/${CONFIG_DIR}`,
+      `HERDR_PLUGIN_CONFIG_DIR=${this.configDir ?? `${appHome()}/cache-hit`}`,
     ];
   }
 

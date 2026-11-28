@@ -107,6 +107,7 @@ Supported agent keys: `agy` (Antigravity CLI), `claude` (Claude Code), `codex` (
 | `enabled` | boolean | `true` | Enable cache tracking for this agent. Set `false` to clear this agent's cache token. |
 | `cache_warmer_sessions` | array of session IDs | `[]` | Codex, AGY, and Claude. Sessions explicitly armed with `prefix+u`; each eligible session may receive a short normal turn near the current countdown deadline. The experimental turn is appended to the conversation. |
 | `cache_warmer_global_enabled` | boolean | `false` | When true, all Codex, AGY, and Claude sessions are armed, including sessions opened later. The command palette item “Switch between global and per-agent warming” toggles this mode; turning it off returns to saved per-session settings and does not turn those settings off. No global shortcut is bound by default. |
+| `cache_warmer_enabled` | boolean | inherits `cache_warmer_global_enabled` | Per-agent override inside `agy`, `claude`, or `codex`. Set `true` to auto-arm all sessions for that agent (e.g. `"agy": { "cache_warmer_enabled": true }`) without enabling other agents, or `false` to exclude that agent when root `cache_warmer_global_enabled` is `true`. Omit to follow root `cache_warmer_global_enabled`. |
 | `cache_warmer_global_excluded_sessions` | object of agent to session ID arrays | `{}` | Per-session exclusions while global mode is on. `prefix+u` toggles the focused session in or out of the global set. |
 | `cache_warmer_margin_seconds` | integer | Codex `300`, AGY and Claude `60` | Attempt a warm turn when the displayed cache countdown reaches this many seconds; accepted range is 30–600 seconds. Claude warming requires cache lifetime evidence from a 5-minute or 1-hour cache write. |
 | `cache_warmer_max_per_session` | integer | `0` | Codex, AGY, and Claude. `0` allows indefinite warming while the session is opted in; set 1–3 to cap warm-turn attempts per session. |
@@ -321,7 +322,7 @@ cd herdr-cache-hit
 
 The installer copies the mod, because Herdr App does not reload mods behind a symlinked folder, and records the checkout path. Run it again after updating the checkout. On Windows, run it from Git Bash: Herdr App starts without Git Bash or `jq` on its `PATH`, so the installer also records the Git Bash, `jq`, `python3` and `hc` it finds.
 
-The mod keeps its own state and configuration (`~/.local/state/herdr/plugins/cache-hit-app`, `~/.config/herdr/plugins/config/cache-hit-app`), so it never shares pane ids, locks or settings with a Herdr install of the plugin.
+The mod keeps its own state and configuration (`~/.local/state/herdr/plugins/cache-hit-app`, `~/.config/herdr-app/cache-hit`, or `$HERDR_APP_HOME/cache-hit` when `HERDR_APP_HOME` is set), so it never shares pane ids, locks or settings with a Herdr install of the plugin. The installer copies any existing legacy `~/.config/herdr/plugins/config/cache-hit-app/config.json` to the new location on first run, and the mod falls back to the legacy file if it has not been migrated.
 
 ### Show the values
 
