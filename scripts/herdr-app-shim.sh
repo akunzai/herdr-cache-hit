@@ -113,11 +113,13 @@ with_resolved_sessions() {
   printf '%s\n' "$panes"
 }
 
-# Prints the session id only when the process holds exactly one session open.
-# AGY keeps brain/<uuid>/ open while idle and conversations/<uuid>.db only
-# around turns; both use the session id.
+# Prints the session id only when the active session can be uniquely identified.
+# After switching conversations in the same AGY process, old `brain/<uuid>`
+# directories can remain open, so `presence/<uuid>.lock` and
+# `conversations/<uuid>.db` take precedence over `brain/<uuid>`, falling back
+# to the process log when none yields a single id.
 agy_open_session() {
-  local pid=$1 files ids
+  local pid=$1 files pattern ids
   if [[ -d "/proc/$pid/fd" ]]; then
     files=$(for f in /proc/"$pid"/fd/*; do readlink "$f" 2>/dev/null; done)
   elif command -v lsof >/dev/null 2>&1; then
@@ -126,8 +128,17 @@ agy_open_session() {
     agy_log_session "$pid"
     return 0
   fi
-  ids=$(printf '%s\n' "$files" | sed -nE 's#.*/(brain/([0-9a-fA-F-]{36})|conversations/([0-9a-fA-F-]{36})\.db)$#\2\3#p' | sort -u)
-  [[ -n "$ids" && $(printf '%s\n' "$ids" | wc -l) -eq 1 ]] && printf '%s' "$ids"
+  for pattern in \
+    's#.*/presence/([0-9a-fA-F-]{36})\.lock$#\1#p' \
+    's#.*/conversations/([0-9a-fA-F-]{36})\.db$#\1#p' \
+    's#.*/brain/([0-9a-fA-F-]{36})$#\1#p'; do
+    ids=$(printf '%s\n' "$files" | sed -nE "$pattern" | sort -u)
+    if [[ -n "$ids" && $(printf '%s\n' "$ids" | wc -l) -eq 1 ]]; then
+      printf '%s' "$ids"
+      return 0
+    fi
+  done
+  agy_log_session "$pid"
   return 0
 }
 

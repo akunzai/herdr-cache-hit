@@ -1370,6 +1370,54 @@ else
 fi
 assert_eq "$(jq -r '.tokens.cache' "$app_state/app-metadata/t9.json")" kept 'watcher keeps pane records when the Herdr App listing fails'
 
+# Herdr App shim: AGY session resolution when switching conversations in the same process.
+agy_app_hc="$TMP/agy-app-hc"; agy_lsof_bin="$TMP/agy-lsof-bin"; agy_cli_home="$TMP/agy-cli"
+mkdir -p "$agy_lsof_bin" "$agy_cli_home/log"
+cat >"$agy_app_hc" <<'HC'
+#!/usr/bin/env bash
+case "$1 ${2:-}" in
+  "ls --json") printf '%s\n' '{"terminals":[{"address":"t10","agent":"antigravity","state":"live","cwd":"/work"}]}' ;;
+  "get t10") printf '%s\n' '{"address":"t10","pid":10,"cwd":"/work","title":"Antigravity","status":{"app":"antigravity","state":"idle"},"foreground":{"pid":999999,"name":"agy","argv":["agy"],"cwd":"/work"}}' ;;
+  *) exit 1 ;;
+esac
+HC
+chmod +x "$agy_app_hc"
+cat >"$agy_lsof_bin/lsof" <<'LSOF'
+#!/usr/bin/env bash
+old_id="11111111-1111-1111-1111-111111111111"
+new_id="22222222-2222-2222-2222-222222222222"
+printf 'n/tmp/agy/brain/%s\n' "$old_id"
+printf 'n/tmp/agy/brain/%s\n' "$new_id"
+case "${FAKE_LSOF_MODE:-}" in
+  lock_and_db)
+    printf 'n/tmp/agy/presence/%s.lock\n' "$new_id"
+    printf 'n/tmp/agy/conversations/%s.db\n' "$new_id"
+    ;;
+  db_only)
+    printf 'n/tmp/agy/conversations/%s.db\n' "$new_id"
+    ;;
+esac
+LSOF
+chmod +x "$agy_lsof_bin/lsof"
+cat >"$agy_cli_home/log/cli-20261202_230404.log" <<'LOG'
+I1202 23:04:04.367919      82 server.go:2949] Starting language server process with pid 999999
+I1202 23:04:55.533080    2374 server.go:3630] GetConversationDetail: found conversation 11111111-1111-1111-1111-111111111111 (active=true)
+I1202 23:05:34.770796    4413 server.go:1255] Created conversation 22222222-2222-2222-2222-222222222222 (backend=BACKEND_TYPE_UNSPECIFIED)
+LOG
+agy_app_shim() {
+  PATH="$agy_lsof_bin:$PATH" AGY_CLI_HOME="$agy_cli_home" HC_BIN_PATH="$agy_app_hc" \
+    HERDR_PLUGIN_STATE_DIR="$app_state" bash "$ROOT/scripts/herdr-app-shim.sh" "$@"
+}
+assert_eq "$(FAKE_LSOF_MODE=lock_and_db agy_app_shim pane list | jq -r '.result.panes[0].agent_session.value')" \
+  '22222222-2222-2222-2222-222222222222' \
+  'Herdr App shim prefers presence lock when old brain dir remains open'
+assert_eq "$(FAKE_LSOF_MODE=db_only agy_app_shim pane list | jq -r '.result.panes[0].agent_session.value')" \
+  '22222222-2222-2222-2222-222222222222' \
+  'Herdr App shim prefers conversation db when presence lock is absent'
+assert_eq "$(FAKE_LSOF_MODE=brain_only agy_app_shim pane list | jq -r '.result.panes[0].agent_session.value')" \
+  '22222222-2222-2222-2222-222222222222' \
+  'Herdr App shim falls back to process log when multiple brain dirs are open'
+
 # Herdr App mod installer migrates legacy cache-hit-app config into herdr-app/cache-hit.
 install_home="$TMP/install-home"
 install_xdg="$install_home/.config"
